@@ -10,6 +10,10 @@ import { GetFindResult, GetResult as GetOperationResult } from './Result'
 import { TypedSql } from './TypedSql'
 import { Call, ComputeDeep, Exact, Fn, Optional, Path, Return, Select, UnwrapTuple } from './Utils'
 
+// Normalize model prop keys to string to avoid 'never' collapse during inference across providers
+type ModelPropKeys<TypeMap extends TypeMapDef> = Extract<TypeMap['meta']['modelProps'], string>
+type AllModelPropKey<TypeMap extends TypeMapDef> = ModelPropKeys<TypeMap> | '$allModels'
+
 export type InternalArgs<
   R = { [K in string]: { [K in string]: unknown } },
   M = { [K in string]: { [K in string]: unknown } },
@@ -70,7 +74,7 @@ export type DynamicQueryExtensionArgs<
               ? DynamicQueryExtensionCb<TypeMap, 'model', keyof TypeMap['model'], P>
               : never
         }
-      : K extends TypeMap['meta']['modelProps']
+      : K extends ModelPropKeys<TypeMap>
         ? {
             [P in keyof Q_[K] | keyof TypeMap['model'][ModelKey<TypeMap, K>]['operations'] | '$allOperations']?:
               P extends '$allOperations'
@@ -159,7 +163,7 @@ export type DynamicModelExtensionArgs<
     K extends '$allModels'
     ? & { [P in keyof M_[K]]?: unknown }
       & { [K: symbol]: {} }
-    : K extends TypeMap['meta']['modelProps']
+    : K extends ModelPropKeys<TypeMap>
       ? & { [P in keyof M_[K]]?: unknown }
         & {
             [K: symbol]: {
@@ -274,7 +278,7 @@ export type DynamicClientExtensionThis<
 > = {
   [P in keyof ExtArgs['client']]: Return<ExtArgs['client'][P]>
 } & {
-  [P in Exclude<TypeMap['meta']['modelProps'], keyof ExtArgs['client']>]:
+  [P in Exclude<ModelPropKeys<TypeMap>, keyof ExtArgs['client']>]:
     DynamicModelExtensionThis<TypeMap, ModelKey<TypeMap, P>, ExtArgs>
 } & {
   [P in Exclude<keyof TypeMap['other']['operations'], keyof ExtArgs['client']>]: P extends keyof ClientOtherOps ? ClientOtherOps[P] : never
@@ -315,18 +319,41 @@ export interface ExtendsHook<
 > {
   extArgs: ExtArgs
   <
-    // X_ seeds the first fields for auto-completion and deals with dynamic inference
-    // X doesn't deal with dynamic inference but captures the final inferred input type
-    R_ extends { [K in TypeMap['meta']['modelProps'] | '$allModels']?: unknown },
+    R_ extends { [K in AllModelPropKey<TypeMap>]?: unknown },
     R,
-    M_ extends { [K in TypeMap['meta']['modelProps'] | '$allModels']?: unknown },
+    M_ extends { [K in AllModelPropKey<TypeMap>]?: unknown },
     M,
     Q_ extends {
-      [K in
-        | TypeMap['meta']['modelProps']
-        | '$allModels'
-        | keyof TypeMap['other']['operations']
-        | '$allOperations']?: unknown
+      [K in AllModelPropKey<TypeMap> | keyof TypeMap['other']['operations'] | '$allOperations']?: unknown
+    },
+    CUser_ extends { [K in string]?: unknown },
+    Args extends InternalArgs = InternalArgs<R, M, {}, CUser_>,
+    MergedArgs extends InternalArgs = MergeExtArgs<TypeMap, ExtArgs, Args>,
+  >(
+    extension:
+      | ((client: DynamicClientExtensionThis<TypeMap, TypeMapCb, ExtArgs>) => {
+          $extends: { extArgs: Args }
+        })
+      | ({
+          name?: string
+          query?: DynamicQueryExtensionArgs<Q_, TypeMap>
+          result?: DynamicResultExtensionArgs<R_, TypeMap> & R
+          model?: DynamicModelExtensionArgs<M_, TypeMap, TypeMapCb, ExtArgs> & M
+          client?: CUser_ & ThisType<DynamicClientExtensionThis<TypeMap, TypeMapCb, ExtArgs>>
+        } & {}),
+  ): {
+    extends: DynamicClientExtensionThis<Call<TypeMapCb, { extArgs: MergedArgs }>, TypeMapCb, MergedArgs>
+    define: (client: any) => { $extends: { extArgs: Args } }
+  }[Variant]
+  <
+    // X_ seeds the first fields for auto-completion and deals with dynamic inference
+    // X doesn't deal with dynamic inference but captures the final inferred input type
+    R_ extends { [K in AllModelPropKey<TypeMap>]?: unknown },
+    R,
+    M_ extends { [K in AllModelPropKey<TypeMap>]?: unknown },
+    M,
+    Q_ extends {
+      [K in AllModelPropKey<TypeMap> | keyof TypeMap['other']['operations'] | '$allOperations']?: unknown
     },
     C_ extends { [K in string]?: unknown },
     C,
@@ -363,7 +390,7 @@ export type AllModelsToStringIndex<
   Args extends Record<string, any>,
   K extends PropertyKey,
 > = Args extends { [P in K]: { $allModels: infer AllModels } }
-  ? { [P in K]: Record<TypeMap['meta']['modelProps'], AllModels> }
+  ? { [P in K]: Record<ModelPropKeys<TypeMap>, AllModels> }
   : {}
 
 /** Shared */
