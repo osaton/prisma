@@ -16,5 +16,9 @@ export function addObjectProperties(object: object): CompositeProxyLayer {
     getPropertyValue(key) {
       return object[key]
     },
+
+    getPropertyDescriptor(key) {
+      return Object.getOwnPropertyDescriptor(object, key)
+    },
   }
 }

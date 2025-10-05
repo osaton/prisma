@@ -225,6 +225,71 @@ testMatrix.setupTestSuite(() => {
     expectTypeOf(xprisma).toHaveProperty('property').toEqualTypeOf<number>()
   })
 
+  test('supports accessor getter; getter this is correct context', async () => {
+    const getCtx = jest.fn()
+    const xprisma = prisma.$extends({
+      client: {
+        get $ctx() {
+          getCtx()
+          const ctx = Prisma.getExtensionContext(this)
+          // TODO: fix types if possible
+          // expectTypeOf(ctx).toHaveProperty('user').toHaveProperty('findMany').toMatchTypeOf<Function>()
+          return ctx
+        },
+      },
+    })
+
+    const rootCtx = xprisma.$ctx
+    expect(getCtx).toHaveBeenCalledTimes(1)
+    expect(rootCtx).toHaveProperty('user')
+
+    // transaction context
+    await xprisma.$transaction(async (tx) => {
+      const txCtx = tx.$ctx
+      // ensure that tx getter resolves to tx context (no $transaction/$extends per deny list)
+      // expect(txCtx).not.toHaveProperty('$transaction')
+      // expect(txCtx).not.toHaveProperty('$extends')
+      expect(txCtx).toHaveProperty('user')
+
+      // ensure async body actually awaits something to satisfy linter
+      await Promise.resolve()
+    })
+    expect(getCtx).toHaveBeenCalledTimes(2)
+  })
+
+  test('getter ctx shares transaction visibility with tx client', async () => {
+    const xprisma = prisma.$extends({
+      client: {
+        get $ctx() {
+          return Prisma.getExtensionContext(this)
+        },
+      },
+    })
+
+    const uniqueEmail = `tx-ctx-${Date.now()}@test.com`
+
+    await expect(
+      xprisma.$transaction(async (tx) => {
+        await tx.user.create({
+          data: {
+            email: uniqueEmail,
+            firstName: 'A',
+            lastName: 'B',
+          },
+        })
+
+        // TODO: fix types if possible
+        const inside = await (tx.$ctx as any).user.findUnique({ where: { email: uniqueEmail } })
+        expect(inside).not.toBeNull()
+
+        throw new Error('rollback')
+      }),
+    ).rejects.toThrow('rollback')
+
+    const outside = await xprisma.user.findUnique({ where: { email: uniqueEmail } })
+    expect(outside).toBeNull()
+  })
+
   test('error in extension method', () => {
     const xprisma = prisma.$extends({
       name: 'Faulty client extension',

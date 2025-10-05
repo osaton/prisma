@@ -275,6 +275,61 @@ test('allows to override a property from a layer using defineProperty', () => {
   expect(proxy.prop).toBe('override')
 })
 
+test('calls accessor getter with proxy receiver', () => {
+  let capturedThis: any
+
+  const proxy = createCompositeProxy({}, [
+    {
+      getKeys() {
+        return ['prop']
+      },
+
+      getPropertyValue() {
+        return 'fallback'
+      },
+
+      getPropertyDescriptor() {
+        return {
+          get: function () {
+            // eslint-disable-next-line @typescript-eslint/no-this-alias
+            capturedThis = this
+            return 'from getter'
+          },
+        }
+      },
+    },
+  ])
+
+  expect(proxy['prop']).toBe('from getter')
+  expect(capturedThis).toBe(proxy)
+})
+
+test('accessor descriptor from layer does not include writable', () => {
+  const proxy = createCompositeProxy({}, [
+    {
+      getKeys() {
+        return ['prop']
+      },
+
+      getPropertyValue() {
+        return 'fallback'
+      },
+
+      getPropertyDescriptor() {
+        return {
+          get() {
+            return 'from getter'
+          },
+        }
+      },
+    },
+  ])
+
+  const desc = Object.getOwnPropertyDescriptor(proxy, 'prop')!
+  expect('writable' in desc).toBe(false)
+  expect(typeof desc.get).toBe('function')
+})
+
 test('does not allow to overriding property from a layer if it is non writable', () => {
   const target = {} as Record<string, unknown>
 

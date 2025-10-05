@@ -15,10 +15,20 @@ class MergedExtensionsListNode {
       return this.previous?.getAllClientExtensions()
     }
 
-    return {
-      ...this.previous?.getAllClientExtensions(),
-      ...this.extension.client,
+    const previous = this.previous?.getAllClientExtensions()
+    const current = this.extension.client
+
+    // Merge while preserving property descriptors (getters/setters)
+    const merged = Object.create(null) as ClientArg
+
+    if (previous) {
+      Object.defineProperties(merged, Object.getOwnPropertyDescriptors(previous))
     }
+    if (current) {
+      Object.defineProperties(merged, Object.getOwnPropertyDescriptors(current))
+    }
+
+    return merged
   })
 
   private batchCallbacks = lazyProperty(() => {

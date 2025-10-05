@@ -44,7 +44,7 @@ export function createCompositeProxy<T extends object>(target: T, layers: Compos
   const overwrittenKeys = new Set<string | symbol>()
 
   const proxy = new Proxy(target, {
-    get(target, prop) {
+    get(target, prop, receiver) {
       // explicit overwrites of a property have highest priority
       if (overwrittenKeys.has(prop)) {
         return target[prop]
@@ -53,6 +53,10 @@ export function createCompositeProxy<T extends object>(target: T, layers: Compos
       // next, we see if property is defined in one of the layers
       const layer = keysToLayerMap.get(prop)
       if (layer) {
+        const desc = layer.getPropertyDescriptor?.(prop)
+        if (desc?.get) {
+          return desc.get.call(receiver)
+        }
         return layer.getPropertyValue(prop)
       }
 
@@ -97,10 +101,29 @@ export function createCompositeProxy<T extends object>(target: T, layers: Compos
       const layer = keysToLayerMap.get(prop)
       if (layer) {
         if (layer.getPropertyDescriptor) {
-          return {
-            ...defaultPropertyDescriptor,
-            ...layer?.getPropertyDescriptor(prop),
+          const desc = layer.getPropertyDescriptor(prop)
+          if (!desc) return defaultPropertyDescriptor
+
+          const base = { enumerable: true, configurable: true } as PropertyDescriptor
+          const isAccessor = 'get' in desc || 'set' in desc
+
+          if (isAccessor) {
+            // For accessor descriptors, do NOT include 'writable'
+            const get = desc.get
+              ? function (this: unknown) {
+                  return desc.get!.call(this)
+                }
+              : undefined
+            const set = desc.set
+              ? function (this: unknown, value: any) {
+                  return desc.set!.call(this, value)
+                }
+              : undefined
+            return { ...base, get, set }
           }
+
+          // Data descriptor: default writable true unless explicitly provided
+          return { ...base, writable: true, ...desc }
         }
         return defaultPropertyDescriptor
       }
